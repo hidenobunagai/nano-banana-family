@@ -9,7 +9,7 @@ Family-only image editing studio built with Next.js and Google Gemini. It authen
 - Guided image editing using Gemini API and preset creative prompts
 - Story mode turns uploaded photos into a picture book, a four-panel comic, or a family newspaper, with a selectable tone (funny / cute / adventure / warm), output language (Japanese / English), and an optional custom prompt
 - One-click preview/reset workflow for uploading and generating results
-- Browser-local gallery for every generated result, backed by IndexedDB, with preview, copy, download, and delete
+- Browser-local gallery for every generated result, backed by IndexedDB, with preview, copy, download, delete, and filtering by creation mode (freestyle / icon / story)
 - Built-in observability with `@vercel/analytics`
 - Health probe at `GET /api/health`
 - Ready for Vercel deployment with App Router, TypeScript, and NextAuth

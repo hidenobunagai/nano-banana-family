@@ -23,9 +23,23 @@ interface GalleryModalProps {
  */
 const GALLERY_PAGE_SIZE = 12;
 
+type GalleryModeFilter = "all" | GalleryItem["mode"];
+
+const MODE_FILTERS: { value: GalleryModeFilter; label: string }[] = [
+  { value: "all", label: "すべて" },
+  { value: "freestyle", label: "自由生成" },
+  { value: "icon", label: "アイコン" },
+  { value: "story", label: "ストーリー" },
+];
+
+function modeLabel(mode: GalleryItem["mode"]): string {
+  return mode === "freestyle" ? "自由生成" : mode === "icon" ? "アイコン" : "ストーリー";
+}
+
 export function GalleryModal({ isOpen, onClose, onSelectImage }: GalleryModalProps) {
   const { error: showError, success: showSuccess } = useToast();
   const [items, setItems] = useState<GalleryItem[]>([]);
+  const [modeFilter, setModeFilter] = useState<GalleryModeFilter>("all");
   const [visibleCount, setVisibleCount] = useState(GALLERY_PAGE_SIZE);
   const [selectedItem, setSelectedItem] = useState<GalleryItem | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -53,6 +67,7 @@ export function GalleryModal({ isOpen, onClose, onSelectImage }: GalleryModalPro
         .then((loaded) => {
           if (!ignore) {
             setItems(loaded);
+            setModeFilter("all");
             setVisibleCount(GALLERY_PAGE_SIZE);
             setIsLoading(false);
           }
@@ -143,8 +158,18 @@ export function GalleryModal({ isOpen, onClose, onSelectImage }: GalleryModalPro
     onClose();
   };
 
-  const visibleItems = items.slice(0, visibleCount);
-  const remainingCount = items.length - visibleItems.length;
+  const handleModeFilterChange = (filter: GalleryModeFilter) => {
+    setModeFilter(filter);
+    setVisibleCount(GALLERY_PAGE_SIZE);
+  };
+
+  const countForFilter = (filter: GalleryModeFilter): number =>
+    filter === "all" ? items.length : items.filter((item) => item.mode === filter).length;
+
+  const filteredItems =
+    modeFilter === "all" ? items : items.filter((item) => item.mode === modeFilter);
+  const visibleItems = filteredItems.slice(0, visibleCount);
+  const remainingCount = filteredItems.length - visibleItems.length;
 
   if (!isOpen) return null;
 
@@ -200,73 +225,102 @@ export function GalleryModal({ isOpen, onClose, onSelectImage }: GalleryModalPro
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                {visibleItems.map((item) => {
-                  const src = `data:${item.mimeType};base64,${item.imageBase64}`;
-                  const modeLabel =
-                    item.mode === "freestyle"
-                      ? "自由生成"
-                      : item.mode === "icon"
-                        ? "アイコン"
-                        : "ストーリー";
-
+              <div role="group" aria-label="モードで絞り込む" className="mb-5 flex flex-wrap gap-2">
+                {MODE_FILTERS.map((filter) => {
+                  const isActive = modeFilter === filter.value;
                   return (
-                    <div
-                      key={item.id}
-                      className="group relative flex flex-col rounded-2xl overflow-hidden border border-[var(--color-neutral-200)] bg-[var(--color-neutral-50)] hover:shadow-[var(--shadow-level-2)] transition-all"
+                    <button
+                      key={filter.value}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => handleModeFilterChange(filter.value)}
+                      className={cn(
+                        "px-3.5 py-1.5 rounded-full text-dns-14 font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary-600)]",
+                        isActive
+                          ? "bg-[var(--color-primary-600)] border-[var(--color-primary-600)] text-white"
+                          : "bg-white border-[var(--color-neutral-300)] text-[var(--color-neutral-700)] hover:bg-[var(--color-neutral-100)]",
+                      )}
                     >
-                      <button
-                        type="button"
-                        onClick={() => setSelectedItem(item)}
-                        aria-label={`${modeLabel}の画像を表示: ${item.title || item.prompt || "無題の作品"}`}
-                        className="relative block w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary-600)]"
-                      >
-                        <div className="relative aspect-square w-full bg-[var(--color-neutral-100)] overflow-hidden">
-                          <Image
-                            src={src}
-                            alt={item.title || item.prompt || "生成画像"}
-                            fill
-                            className="object-cover transition-transform duration-300 group-hover:scale-105"
-                            unoptimized
-                            loading="lazy"
-                            decoding="async"
-                          />
-                          <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-xs font-semibold bg-black/60 text-white backdrop-blur-xs">
-                            {modeLabel}
-                          </span>
-                        </div>
-                      </button>
-
-                      <div className="p-2.5 flex items-center justify-between gap-1 bg-white">
-                        <span className="text-xs text-[var(--color-neutral-500)] truncate">
-                          {new Date(item.createdAt).toLocaleDateString("ja-JP", {
-                            month: "short",
-                            day: "numeric",
-                          })}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => handleDelete(item.id, e)}
-                          className="p-2 rounded-full text-[var(--color-neutral-600)] hover:text-[var(--color-error-dark)] hover:bg-[var(--color-error-light)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-error-dark)]"
-                          aria-label="削除"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
+                      {filter.label} ({countForFilter(filter.value)}件)
+                    </button>
                   );
                 })}
               </div>
-              {remainingCount > 0 && (
-                <div className="mt-6 flex justify-center">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => setVisibleCount((count) => count + GALLERY_PAGE_SIZE)}
-                  >
-                    もっと見る（残り {remainingCount}件）
-                  </Button>
+              {filteredItems.length === 0 ? (
+                <div className="text-center py-16 space-y-2">
+                  <p className="text-std-16 text-[var(--color-neutral-700)] font-medium">
+                    このモードの作品はまだありません
+                  </p>
+                  <p className="text-dns-14 text-[var(--color-neutral-500)]">
+                    「すべて」を選ぶと、ほかのモードの作品を確認できます。
+                  </p>
                 </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                    {visibleItems.map((item) => {
+                      const src = `data:${item.mimeType};base64,${item.imageBase64}`;
+                      const itemModeLabel = modeLabel(item.mode);
+
+                      return (
+                        <div
+                          key={item.id}
+                          className="group relative flex flex-col rounded-2xl overflow-hidden border border-[var(--color-neutral-200)] bg-[var(--color-neutral-50)] hover:shadow-[var(--shadow-level-2)] transition-all"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setSelectedItem(item)}
+                            aria-label={`${itemModeLabel}の画像を表示: ${item.title || item.prompt || "無題の作品"}`}
+                            className="relative block w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary-600)]"
+                          >
+                            <div className="relative aspect-square w-full bg-[var(--color-neutral-100)] overflow-hidden">
+                              <Image
+                                src={src}
+                                alt={item.title || item.prompt || "生成画像"}
+                                fill
+                                className="object-cover transition-transform duration-300 group-hover:scale-105"
+                                unoptimized
+                                loading="lazy"
+                                decoding="async"
+                              />
+                              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-xs font-semibold bg-black/60 text-white backdrop-blur-xs">
+                                {itemModeLabel}
+                              </span>
+                            </div>
+                          </button>
+
+                          <div className="p-2.5 flex items-center justify-between gap-1 bg-white">
+                            <span className="text-xs text-[var(--color-neutral-500)] truncate">
+                              {new Date(item.createdAt).toLocaleDateString("ja-JP", {
+                                month: "short",
+                                day: "numeric",
+                              })}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => handleDelete(item.id, e)}
+                              className="p-2 rounded-full text-[var(--color-neutral-600)] hover:text-[var(--color-error-dark)] hover:bg-[var(--color-error-light)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-error-dark)]"
+                              aria-label="削除"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {remainingCount > 0 && (
+                    <div className="mt-6 flex justify-center">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => setVisibleCount((count) => count + GALLERY_PAGE_SIZE)}
+                      >
+                        もっと見る（残り {remainingCount}件）
+                      </Button>
+                    </div>
+                  )}
+                </>
               )}
             </>
           )}
@@ -281,11 +335,7 @@ export function GalleryModal({ isOpen, onClose, onSelectImage }: GalleryModalPro
             <div className="flex justify-between items-start">
               <div>
                 <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-primary-100)] text-[var(--color-primary-700)] mb-1">
-                  {selectedItem.mode === "freestyle"
-                    ? "自由生成"
-                    : selectedItem.mode === "icon"
-                      ? "アイコン"
-                      : "ストーリー"}
+                  {modeLabel(selectedItem.mode)}
                 </span>
                 <p className="text-dns-14 text-[var(--color-neutral-700)] max-w-lg line-clamp-2">
                   {selectedItem.title || selectedItem.prompt || "無題の作品"}
