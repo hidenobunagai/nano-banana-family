@@ -205,4 +205,104 @@ describe("GalleryModal", () => {
       expect(screen.getByText("自由生成")).toBeInTheDocument();
     });
   });
+
+  describe("mode filter", () => {
+    const mixedItems = [
+      galleryItem,
+      {
+        id: "art-2",
+        createdAt: Date.now() - 1000,
+        mode: "icon" as const,
+        prompt: "連絡先アイコン",
+        imageBase64: "QUJD",
+        mimeType: "image/png",
+      },
+      {
+        id: "art-3",
+        createdAt: Date.now() - 2000,
+        mode: "story" as const,
+        prompt: "家族の絵本",
+        imageBase64: "QUJD",
+        mimeType: "image/png",
+      },
+    ];
+
+    it("filters the tiles by mode and shows the per-mode counts", async () => {
+      vi.spyOn(storage, "loadFromGallery").mockResolvedValue(mixedItems);
+
+      await act(async () => {
+        renderWithToast(<GalleryModal isOpen={true} onClose={vi.fn()} />);
+      });
+
+      expect(await screen.findByText("作品ギャラリー (3件)")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "すべて (3件)" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(screen.getAllByRole("img")).toHaveLength(3);
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "アイコン (1件)" }));
+      });
+
+      expect(screen.getByRole("button", { name: "アイコン (1件)" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(screen.getAllByRole("img")).toHaveLength(1);
+      expect(screen.getByAltText("連絡先アイコン")).toBeInTheDocument();
+      expect(screen.queryByAltText("海賊風のポスター")).not.toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "すべて (3件)" }));
+      });
+      expect(screen.getAllByRole("img")).toHaveLength(3);
+    });
+
+    it("shows a dedicated empty state when the selected mode has no items", async () => {
+      vi.spyOn(storage, "loadFromGallery").mockResolvedValue([galleryItem]);
+
+      await act(async () => {
+        renderWithToast(<GalleryModal isOpen={true} onClose={vi.fn()} />);
+      });
+      expect(await screen.findByText("自由生成")).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "ストーリー (0件)" }));
+      });
+
+      expect(screen.getByText("このモードの作品はまだありません")).toBeInTheDocument();
+      expect(screen.queryByText("まだ保存された画像がありません")).not.toBeInTheDocument();
+      expect(screen.queryByAltText("海賊風のポスター")).not.toBeInTheDocument();
+    });
+
+    it("pages within the filtered items instead of the whole gallery", async () => {
+      const items = [
+        ...Array.from({ length: 13 }, (_, index) => ({
+          id: `story-${index}`,
+          createdAt: Date.now() - index,
+          mode: "story" as const,
+          prompt: `絵本 ${index}`,
+          imageBase64: "QUJD",
+          mimeType: "image/png",
+        })),
+        galleryItem,
+      ];
+      vi.spyOn(storage, "loadFromGallery").mockResolvedValue(items);
+
+      await act(async () => {
+        renderWithToast(<GalleryModal isOpen={true} onClose={vi.fn()} />);
+      });
+
+      await act(async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "ストーリー (13件)" }));
+      });
+
+      expect(screen.getAllByRole("img")).toHaveLength(12);
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /もっと見る（残り 1件）/ }));
+      });
+      expect(screen.getAllByRole("img")).toHaveLength(13);
+    });
+  });
 });
