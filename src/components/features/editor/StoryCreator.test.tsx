@@ -167,7 +167,9 @@ describe("StoryCreator", () => {
     fireEvent.click(submitButton);
 
     expect(await screen.findByAltText("ストーリー生成の結果画像")).toBeInTheDocument();
-    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/create-story")).toHaveLength(1);
+    expect(
+      fetchMock.mock.calls.filter((call) => (call as unknown[])[0] === "/api/create-story"),
+    ).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/create-story",
       expect.objectContaining({ method: "POST", body: expect.any(FormData) }),

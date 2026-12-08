@@ -126,7 +126,9 @@ describe("FreestyleEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gemini に生成を依頼" }));
 
     expect(await screen.findByAltText("自由生成の結果画像")).toBeInTheDocument();
-    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/freestyle-edit")).toHaveLength(1);
+    expect(
+      fetchMock.mock.calls.filter((call) => (call as unknown[])[0] === "/api/freestyle-edit"),
+    ).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/freestyle-edit",
       expect.objectContaining({ method: "POST", body: expect.any(FormData) }),
@@ -138,7 +140,9 @@ describe("FreestyleEditor", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "同じ内容でもう一度" }));
     expect(await screen.findByAltText("自由生成の結果画像")).toBeInTheDocument();
-    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/freestyle-edit")).toHaveLength(2);
+    expect(
+      fetchMock.mock.calls.filter((call) => (call as unknown[])[0] === "/api/freestyle-edit"),
+    ).toHaveLength(2);
 
     fireEvent.click(screen.getByRole("button", { name: "前の結果と比較" }));
     expect(screen.getByRole("button", { name: "最新の結果に戻る" })).toHaveAttribute(
@@ -235,7 +239,9 @@ describe("FreestyleEditor", () => {
 
     expect(screen.getByText("生成結果がここに表示されます")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Gemini に生成を依頼" })).toBeDisabled();
-    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/freestyle-edit")).toHaveLength(1);
+    expect(
+      fetchMock.mock.calls.filter((call) => (call as unknown[])[0] === "/api/freestyle-edit"),
+    ).toHaveLength(1);
   });
 
   it("trims trailing whitespace when appending a reference prompt or a style suggestion", async () => {
