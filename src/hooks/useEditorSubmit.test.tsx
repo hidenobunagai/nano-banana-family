@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useEditorSubmit } from "./useEditorSubmit";
+import { dataUrlToFile, useEditorSubmit } from "./useEditorSubmit";
 
 describe("useEditorSubmit", () => {
   beforeEach(() => {
@@ -491,5 +491,57 @@ describe("useEditorSubmit", () => {
     expect(result.current.resultImage).toBe("data:image/png;base64,WFla");
     expect(onSuccess).toHaveBeenCalledTimes(2);
     expect(result.current.errorMessage).toBeNull();
+  });
+
+  describe("submitEdit", () => {
+    it("posts the result image and the instruction to the freestyle endpoint", async () => {
+      const fetchMock = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ imageBase64: "RURJVA==", mimeType: "image/png" }),
+      }));
+      vi.stubGlobal("fetch", fetchMock);
+      const { result, onSuccess } = setup();
+
+      await act(async () => {
+        await result.current.submitEdit("もっと明るく", "data:image/png;base64,QUJD");
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, { body: FormData }];
+      expect(url).toBe("/api/freestyle-edit");
+      expect(init.body.get("prompt")).toBe("もっと明るく");
+      const image = init.body.get("images") as File;
+      expect(image).toBeInstanceOf(File);
+      expect(image.type).toBe("image/png");
+      expect(onSuccess).toHaveBeenCalledWith("data:image/png;base64,RURJVA==");
+      expect(result.current.resultImage).toBe("data:image/png;base64,RURJVA==");
+    });
+
+    it("reports an error and skips the request when the instruction is empty", async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      const { result } = setup();
+
+      await act(async () => {
+        await result.current.submitEdit("  ", "data:image/png;base64,QUJD");
+      });
+
+      expect(result.current.errorMessage).toBe("編集の指示を入力してください。");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("dataUrlToFile", () => {
+    it("converts a base64 data URL back into a File with the same bytes", async () => {
+      const file = dataUrlToFile("data:image/jpeg;base64,QUJD");
+      expect(file.name).toBe("result-image.jpeg");
+      expect(file.type).toBe("image/jpeg");
+      expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([65, 66, 67]);
+    });
+
+    it("throws for a value that is not a base64 data URL", () => {
+      expect(() => dataUrlToFile("https://example.com/a.png")).toThrow();
+    });
   });
 });

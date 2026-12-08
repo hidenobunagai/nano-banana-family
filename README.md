@@ -7,6 +7,8 @@ Family-only image editing studio built with Next.js and Google Gemini. It authen
 - Google OAuth login restricted to whitelisted email addresses
 - Three creation modes, switchable from the dock: Freestyle, Icon Creator, and Story
 - Guided image editing using Gemini API and preset creative prompts
+- Iterative editing: every result pane has a "この結果をさらに編集" form that sends the result image plus a follow-up instruction (e.g. "make it brighter") to the freestyle route, so refinements build on the current image instead of regenerating from scratch
+- HEIC/HEIF photos from iPhones are accepted and converted to JPEG in the browser where the browser can decode them (Safari); browsers that cannot decode HEIC get a specific message explaining how to export the photo as JPEG
 - Story mode turns uploaded photos into a picture book, a four-panel comic, or a family newspaper, with a selectable tone (funny / cute / adventure / warm), output language (Japanese / English), and an optional custom prompt
 - One-click preview/reset workflow for uploading and generating results
 - Browser-local gallery for every generated result, backed by IndexedDB, with preview, copy, download, delete, and filtering by creation mode (freestyle / icon / story)

@@ -14,6 +14,7 @@ import {
   RefreshCw,
   RotateCcw,
   Share2,
+  Wand2,
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -44,6 +45,8 @@ interface ResultPaneProps {
   onReset: () => void;
   /** Extra controls shown on the right side of the history row. */
   actions?: ReactNode;
+  /** When set, an edit form under the result applies a follow-up instruction to this image. */
+  onEditResult?: (instruction: string) => void;
   /** Result image display area, rendered below the history row. */
   children?: ReactNode;
 }
@@ -68,9 +71,11 @@ export function ResultPane({
   canRetry,
   onReset,
   actions,
+  onEditResult,
   children,
 }: ResultPaneProps) {
   const toast = useToast();
+  const [editInstruction, setEditInstruction] = useState("");
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const canShare = useSyncExternalStore(emptySubscribe, getCanShare, getServerCanShare);
@@ -300,6 +305,52 @@ export function ResultPane({
               全画面で拡大
             </Button>
           </div>
+
+          {onEditResult && (
+            <div className="pt-2 border-t border-[var(--color-neutral-200)] space-y-2">
+              <label
+                htmlFor="result-edit-instruction"
+                className="block text-dns-14 font-medium text-[var(--color-neutral-700)]"
+              >
+                この結果をさらに編集
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="result-edit-instruction"
+                  type="text"
+                  value={editInstruction}
+                  onChange={(e) => setEditInstruction(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      if (editInstruction.trim()) {
+                        onEditResult(editInstruction.trim());
+                        setEditInstruction("");
+                      }
+                    }
+                  }}
+                  placeholder="例：もっと明るくして"
+                  className="flex-1 min-w-0 h-11 px-3 rounded-[var(--radius-md)] border border-[var(--color-neutral-300)] bg-white text-dns-14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary-500)]"
+                />
+                <Button
+                  type="button"
+                  size="default"
+                  className="h-11 shrink-0"
+                  disabled={!editInstruction.trim()}
+                  onClick={() => {
+                    onEditResult(editInstruction.trim());
+                    setEditInstruction("");
+                  }}
+                >
+                  <Wand2 className="w-4 h-4 mr-2" />
+                  編集する
+                </Button>
+              </div>
+              <p className="text-dns-14 text-[var(--color-neutral-500)]">
+                今の画像をもとに作り直すので、最初から生成するより狙った仕上がりに近づけます。
+              </p>
+            </div>
+          )}
 
           <div className="pt-2 border-t border-[var(--color-neutral-200)] space-y-2">
             <Button

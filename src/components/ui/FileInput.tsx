@@ -35,7 +35,7 @@ export function FileInput({
   previewUrl,
   isOptimizing,
   onChange,
-  accept = "image/jpeg,image/png,image/webp",
+  accept = "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif",
   imageAlt = "選択した参考画像のプレビュー",
 }: FileInputProps) {
   const [isDragging, setIsDragging] = useState(false);

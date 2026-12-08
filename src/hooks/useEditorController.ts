@@ -86,6 +86,8 @@ export interface UseEditorControllerReturn {
   currentStep: number;
   timeRemaining: number;
   handleSubmit: (event: FormEvent) => void;
+  /** Apply a follow-up instruction to the current result image. */
+  editResult: (instruction: string) => Promise<void>;
   resetEditor: () => void;
   resetSubmit: () => void;
 }
@@ -133,6 +135,7 @@ export function useEditorController(
 
   const {
     submit,
+    submitEdit,
     isSubmitting,
     errorMessage,
     resultImage,
@@ -267,6 +270,14 @@ export function useEditorController(
     [submit],
   );
 
+  const editResult = useCallback(
+    async (instruction: string) => {
+      if (!resultImage) return;
+      await submitEdit(instruction, resultImage);
+    },
+    [resultImage, submitEdit],
+  );
+
   const { resetFields, scrollToTopOnReset } = options;
   const resetEditor = useCallback(() => {
     resetUploads();
@@ -303,6 +314,7 @@ export function useEditorController(
     goBack,
     goForward,
     submit,
+    editResult,
     isSubmitting,
     errorMessage,
     resultImage,

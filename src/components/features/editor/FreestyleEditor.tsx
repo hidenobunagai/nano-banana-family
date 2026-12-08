@@ -62,6 +62,7 @@ export function FreestyleEditor() {
     goBack,
     goForward,
     submit,
+    editResult,
     isSubmitting,
     errorMessage,
     resultImage,
@@ -190,6 +191,7 @@ export function FreestyleEditor() {
           }}
           onBack={goBack}
           onForward={goForward}
+          onEditResult={editResult}
           downloadFilename={resultFilename}
           downloadLabel="画像をダウンロード"
           downloadDisabled={isComparing}

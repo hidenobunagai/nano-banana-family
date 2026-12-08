@@ -1,4 +1,8 @@
-import { resolveMimeType } from "@/utils/imageMime";
+import { isHeicFile, resolveMimeType } from "@/utils/imageMime";
+
+/** Shown when a browser cannot decode a HEIC photo (e.g. Chrome on Windows). */
+export const HEIC_READ_ERROR =
+  "HEIC形式の写真はこのブラウザで読み込めませんでした。iPhoneの「設定 → カメラ → フォーマット」で「互換性優先」を選ぶか、写真をJPEGに書き出してからお試しください。";
 
 /**
  * Image optimization utilities for automatic resizing
@@ -24,12 +28,14 @@ const DEFAULT_OPTIONS: Required<ResizeOptions> = {
 export async function resizeImage(file: File, options: ResizeOptions = {}): Promise<File> {
   const opts = { ...DEFAULT_OPTIONS, ...options };
 
-  if (!resolveMimeType(file)) {
+  const heic = isHeicFile(file);
+
+  if (!resolveMimeType(file) && !heic) {
     // Keep original messages: non-image vs unsupported format
     if (!file.type.startsWith("image/")) {
       throw new Error("ファイルが画像ではありません。");
     }
-    throw new Error("サポートされていない画像形式です。JPG、PNG、WebP形式をご利用ください。");
+    throw new Error("サポートされていない画像形式です。JPG、PNG、WebP、HEIC形式をご利用ください。");
   }
 
   // For files from cloud storage (Google Drive, etc.) on Android,
@@ -82,8 +88,11 @@ export async function resizeImage(file: File, options: ResizeOptions = {}): Prom
           opts.maxHeight,
         );
 
-        // If no resizing is needed and file size is acceptable, return original
+        // If no resizing is needed and file size is acceptable, return original.
+        // HEIC never takes this shortcut: it must be converted to JPEG first,
+        // because the server only accepts JPG/PNG/WebP.
         if (
+          !heic &&
           newWidth === img.width &&
           newHeight === img.height &&
           file.size <= opts.maxFileSizeMB * 1024 * 1024
@@ -103,7 +112,10 @@ export async function resizeImage(file: File, options: ResizeOptions = {}): Prom
         // Draw and resize the image
         ctx.drawImage(img, 0, 0, newWidth, newHeight);
 
-        // Convert to blob
+        // Convert to blob (HEIC becomes JPEG: the canvas cannot encode HEIC,
+        // and JPEG is what the server accepts)
+        const outputType = heic ? "image/jpeg" : file.type;
+        const outputName = heic ? file.name.replace(/\.[^.]+$/, ".jpg") : file.name;
         canvas.toBlob(
           (blob) => {
             if (!blob) {
@@ -112,14 +124,14 @@ export async function resizeImage(file: File, options: ResizeOptions = {}): Prom
             }
 
             // Create new file with optimized image
-            const optimizedFile = new File([blob], file.name, {
-              type: file.type,
+            const optimizedFile = new File([blob], outputName, {
+              type: outputType,
               lastModified: Date.now(),
             });
 
             resolve(optimizedFile);
           },
-          file.type,
+          outputType,
           opts.quality,
         );
       } catch (error) {
@@ -129,7 +141,7 @@ export async function resizeImage(file: File, options: ResizeOptions = {}): Prom
 
     img.onerror = () => {
       clearResources();
-      reject(new Error("画像の読み込みに失敗しました。"));
+      reject(new Error(heic ? HEIC_READ_ERROR : "画像の読み込みに失敗しました。"));
     };
 
     // Load the image

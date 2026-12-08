@@ -103,6 +103,7 @@ export function StoryCreator() {
     goBack,
     goForward,
     submit,
+    editResult,
     isSubmitting,
     errorMessage,
     resultImage,
@@ -209,6 +210,7 @@ export function StoryCreator() {
           }}
           onBack={goBack}
           onForward={goForward}
+          onEditResult={editResult}
           downloadFilename={resultFilename}
           downloadLabel="ストーリー画像をダウンロード"
           downloadDisabled={isComparing}
