@@ -104,4 +104,19 @@ describe("resizeImage", () => {
     const file = createImageFile();
     await expect(resizeImage(file)).rejects.toThrow("画像の読み込みに失敗しました。");
   });
+
+  it("converts a HEIC photo to JPEG even when no resize is needed", async () => {
+    const file = createImageFile("IMG_0001.HEIC", "image/heic");
+    const result = await resizeImage(file);
+    expect(result.type).toBe("image/jpeg");
+    expect(result.name).toBe("IMG_0001.jpg");
+  });
+
+  it("rejects an undecodable HEIC photo with the HEIC guidance message", async () => {
+    mockImageConfig = { width: 100, height: 100, failLoad: true };
+    const file = createImageFile("IMG_0001.heic", "image/heic");
+    await expect(resizeImage(file)).rejects.toThrow(
+      "HEIC形式の写真はこのブラウザで読み込めませんでした",
+    );
+  });
 });

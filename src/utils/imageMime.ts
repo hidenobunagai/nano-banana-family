@@ -22,6 +22,24 @@ const EXTENSION_TO_MIME: Record<string, string> = {
 /** Image types the app accepts. */
 export const ALLOWED_IMAGE_MIME_TYPES = ALLOWED_MIME_TYPES;
 
+const HEIC_MIME_TYPES = new Set(["image/heic", "image/heif"]);
+const HEIC_EXTENSIONS = new Set(["heic", "heif"]);
+
+/**
+ * HEIC/HEIF photos (the iPhone default) are not in the accepted set: the
+ * server cannot take them. The client converts them to JPEG through the
+ * canvas instead, which works where the browser can decode HEIC (Safari);
+ * elsewhere the conversion fails and the user gets a specific message.
+ */
+export function isHeicFile(file: File): boolean {
+  const rawType = file.type?.toLowerCase();
+  if (rawType && HEIC_MIME_TYPES.has(rawType)) {
+    return true;
+  }
+  const extension = file.name?.split(".").pop()?.toLowerCase();
+  return Boolean(extension && HEIC_EXTENSIONS.has(extension));
+}
+
 /**
  * Resolve the MIME type of an image file.
  *

@@ -68,6 +68,7 @@ export function IconCreator() {
     goBack,
     goForward,
     submit,
+    editResult,
     isSubmitting,
     errorMessage,
     resultImage,
@@ -174,6 +175,7 @@ export function IconCreator() {
           }}
           onBack={goBack}
           onForward={goForward}
+          onEditResult={editResult}
           downloadFilename={resultFilename}
           downloadLabel="ダウンロード"
           onRetry={() => void submit()}

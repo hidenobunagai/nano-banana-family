@@ -117,4 +117,36 @@ describe("ResultPane", () => {
       expect(screen.getByText("コピー完了！")).toBeInTheDocument();
     });
   });
+
+  it("does not render the edit form without onEditResult", () => {
+    render(
+      <ResultPane {...defaultProps} resultImage="data:image/png;base64,QUJD">
+        <img src="data:image/png;base64,QUJD" alt="結果画像" />
+      </ResultPane>,
+    );
+
+    expect(screen.queryByLabelText("この結果をさらに編集")).not.toBeInTheDocument();
+  });
+
+  it("submits the trimmed instruction and clears the field", async () => {
+    const onEditResult = vi.fn();
+    render(
+      <ResultPane
+        {...defaultProps}
+        resultImage="data:image/png;base64,QUJD"
+        onEditResult={onEditResult}
+      >
+        <img src="data:image/png;base64,QUJD" alt="結果画像" />
+      </ResultPane>,
+    );
+
+    const input = screen.getByLabelText("この結果をさらに編集");
+    expect(screen.getByRole("button", { name: /編集する/ })).toBeDisabled();
+
+    await userEvent.type(input, "  もっと明るく  ");
+    await userEvent.click(screen.getByRole("button", { name: /編集する/ }));
+
+    expect(onEditResult).toHaveBeenCalledWith("もっと明るく");
+    expect(input).toHaveValue("");
+  });
 });

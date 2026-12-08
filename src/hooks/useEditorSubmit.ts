@@ -20,6 +20,8 @@ interface UseEditorSubmitOptions {
 
 export interface UseEditorSubmitReturn {
   submit: () => Promise<void>;
+  /** Send the current result image plus a follow-up instruction to the freestyle editor. */
+  submitEdit: (instruction: string, sourceImage: string) => Promise<void>;
   isSubmitting: boolean;
   errorMessage: string | null;
   resultImage: string | null;
@@ -36,6 +38,30 @@ const NETWORK_ERROR = "通信に失敗しました。ネットワーク接続を
 const TIMEOUT_ERROR = "生成に時間がかかっています。時間をおいてもう一度お試しください。";
 // Wall-clock deadline so isSubmitting can never stick when the server hangs.
 const REQUEST_TIMEOUT_MS = 120_000;
+
+/** Follow-up edits of a generated image always go through the freestyle route. */
+const EDIT_ENDPOINT = "/api/freestyle-edit";
+
+const EDIT_INSTRUCTION_REQUIRED = "編集の指示を入力してください。";
+
+/**
+ * Convert a generated image (held as a data URL) back into a File so it can
+ * be uploaded again as the base image of a follow-up edit.
+ */
+export function dataUrlToFile(dataUrl: string, filename = "result-image"): File {
+  const match = dataUrl.match(/^data:([^;,]+)?(;base64)?,([\s\S]*)$/);
+  if (!match || !match[2]) {
+    throw new Error(RESULT_SHAPE_ERROR);
+  }
+  const mimeType = match[1] ?? "image/png";
+  const binary = atob(match[3]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const extension = mimeType.split("/")[1] ?? "png";
+  return new File([bytes], `${filename}.${extension}`, { type: mimeType });
+}
 
 /**
  * True for the error a fetch rejects with when its signal is aborted.
@@ -132,6 +158,87 @@ export function useEditorSubmit({
     };
   }, []);
 
+  const runRequest = useCallback(
+    async (targetEndpoint: string, bodyPromise: Promise<FormData>) => {
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      const startTime = Date.now();
+      let aborted = false;
+      let abortPlan: RequestAbortPlan | null = null;
+      try {
+        // The signal is built inside the try: a browser without the AbortSignal
+        // statics would otherwise throw before the request starts and leave the
+        // editor stuck in the submitting state.
+        abortPlan = createAbortPlan(controller.signal, REQUEST_TIMEOUT_MS);
+        // Keep the combined image size under Vercel's request-body limit so an
+        // oversized upload fails with an in-app message, not a platform 413.
+        // The body promise is created by the caller before this runs: wrapping
+        // it in another async layer would delay the fetch by a microtask and
+        // let a fast second submit abort the controller before the first
+        // fetch even starts.
+        const body = await bodyPromise;
+        const res = await fetch(targetEndpoint, {
+          method: "POST",
+          body,
+          signal: abortPlan.signal,
+        });
+        // Non-JSON bodies (platform error pages, empty 500s) used to throw a raw
+        // SyntaxError and make the status-specific messages unreachable.
+        const text = await res.text();
+        let data: unknown = null;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          // keep null; status-based message still applies
+        }
+
+        if (!res.ok) {
+          throw new Error(
+            getRequestErrorMessage({ status: res.status, payload: data, fallback: errorFallback }),
+          );
+        }
+
+        if (
+          !data ||
+          typeof data !== "object" ||
+          !("imageBase64" in data) ||
+          typeof data.imageBase64 !== "string"
+        ) {
+          throw new Error(RESULT_SHAPE_ERROR);
+        }
+
+        const mimeType =
+          "mimeType" in data && typeof data.mimeType === "string" ? data.mimeType : "image/png";
+        const image = `data:${mimeType};base64,${data.imageBase64}`;
+        setResultFilename(
+          `${downloadPrefix}-${Date.now()}.${mimeType.replace("image/", "") || "png"}`,
+        );
+        onSuccess(image);
+        setResultImage(image);
+      } catch (error) {
+        if (abortPlan?.timedOut()) {
+          // Deadline hit, not a user abort: surface it and let progress finish.
+          // Checked first because the timeout rejects with a DOMException named
+          // "TimeoutError", so the error name alone cannot tell the two apart.
+          setErrorMessage(TIMEOUT_ERROR);
+        } else if (controller.signal.aborted || isAbortError(error)) {
+          // The user aborted the request: stay silent and skip the completion.
+          aborted = true;
+        } else if (error instanceof TypeError) {
+          setErrorMessage(NETWORK_ERROR);
+        } else {
+          setErrorMessage(error instanceof Error ? error.message : GENERIC_ERROR);
+        }
+      } finally {
+        abortPlan?.dispose();
+        if (!aborted) onFinished?.(Date.now() - startTime);
+      }
+    },
+    [errorFallback, downloadPrefix, onSuccess, onFinished],
+  );
+
   const submit = useCallback(async () => {
     const validationError = validate();
     if (validationError) {
@@ -162,87 +269,28 @@ export function useEditorSubmit({
       }, 50);
     }
 
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
+    await runRequest(endpoint, fitFormDataImagesWithinTotalSize(buildFormData()));
+  }, [validate, buildFormData, endpoint, onBeforeSubmit, runRequest]);
 
-    const startTime = Date.now();
-    let aborted = false;
-    let abortPlan: RequestAbortPlan | null = null;
-    try {
-      // The signal is built inside the try: a browser without the AbortSignal
-      // statics would otherwise throw before the request starts and leave the
-      // editor stuck in the submitting state.
-      abortPlan = createAbortPlan(controller.signal, REQUEST_TIMEOUT_MS);
-      // Keep the combined image size under Vercel's request-body limit so an
-      // oversized upload fails with an in-app message, not a platform 413.
-      const body = await fitFormDataImagesWithinTotalSize(buildFormData());
-      const res = await fetch(endpoint, {
-        method: "POST",
-        body,
-        signal: abortPlan.signal,
-      });
-      // Non-JSON bodies (platform error pages, empty 500s) used to throw a raw
-      // SyntaxError and make the status-specific messages unreachable.
-      const text = await res.text();
-      let data: unknown = null;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        // keep null; status-based message still applies
+  const submitEdit = useCallback(
+    async (instruction: string, sourceImage: string) => {
+      const trimmed = instruction.trim();
+      if (!trimmed) {
+        setErrorMessage(EDIT_INSTRUCTION_REQUIRED);
+        return;
       }
 
-      if (!res.ok) {
-        throw new Error(
-          getRequestErrorMessage({ status: res.status, payload: data, fallback: errorFallback }),
-        );
-      }
+      setIsSubmitting(true);
+      setErrorMessage(null);
+      onBeforeSubmit?.();
 
-      if (
-        !data ||
-        typeof data !== "object" ||
-        !("imageBase64" in data) ||
-        typeof data.imageBase64 !== "string"
-      ) {
-        throw new Error(RESULT_SHAPE_ERROR);
-      }
-
-      const mimeType =
-        "mimeType" in data && typeof data.mimeType === "string" ? data.mimeType : "image/png";
-      const image = `data:${mimeType};base64,${data.imageBase64}`;
-      setResultFilename(
-        `${downloadPrefix}-${Date.now()}.${mimeType.replace("image/", "") || "png"}`,
-      );
-      onSuccess(image);
-      setResultImage(image);
-    } catch (error) {
-      if (abortPlan?.timedOut()) {
-        // Deadline hit, not a user abort: surface it and let progress finish.
-        // Checked first because the timeout rejects with a DOMException named
-        // "TimeoutError", so the error name alone cannot tell the two apart.
-        setErrorMessage(TIMEOUT_ERROR);
-      } else if (controller.signal.aborted || isAbortError(error)) {
-        // The user aborted the request: stay silent and skip the completion.
-        aborted = true;
-      } else if (error instanceof TypeError) {
-        setErrorMessage(NETWORK_ERROR);
-      } else {
-        setErrorMessage(error instanceof Error ? error.message : GENERIC_ERROR);
-      }
-    } finally {
-      abortPlan?.dispose();
-      if (!aborted) onFinished?.(Date.now() - startTime);
-    }
-  }, [
-    validate,
-    buildFormData,
-    endpoint,
-    errorFallback,
-    downloadPrefix,
-    onBeforeSubmit,
-    onSuccess,
-    onFinished,
-  ]);
+      const formData = new FormData();
+      formData.append("prompt", trimmed);
+      formData.append("images", dataUrlToFile(sourceImage));
+      await runRequest(EDIT_ENDPOINT, fitFormDataImagesWithinTotalSize(formData));
+    },
+    [onBeforeSubmit, runRequest],
+  );
 
   const reset = useCallback(() => {
     setResultImage(null);
@@ -252,6 +300,7 @@ export function useEditorSubmit({
 
   return {
     submit,
+    submitEdit,
     isSubmitting,
     errorMessage,
     resultImage,
