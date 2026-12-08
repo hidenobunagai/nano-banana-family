@@ -1,8 +1,17 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/utils/server/imageGeneration", () => ({
+  getImageModelName: vi.fn(() => "gemini-nano-banana-3"),
+  checkImageModel: vi.fn(async () => ({ model: "gemini-nano-banana-3", available: true })),
+}));
 
 import { GET, runtime } from "./route";
 
 describe("GET /api/health", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("runs on the Node.js runtime", () => {
     expect(runtime).toBe("nodejs");
   });
@@ -16,7 +25,7 @@ describe("GET /api/health", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("application/json");
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       status: "ok",
       timestamp: expect.any(String),
     });
@@ -35,5 +44,23 @@ describe("GET /api/health", () => {
     const second = (await (await GET()).json()) as { timestamp: string };
 
     expect(Date.parse(second.timestamp)).toBeGreaterThanOrEqual(Date.parse(first.timestamp));
+  });
+
+  it("reports the configured model and its availability when a key is set", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "test-key");
+
+    const payload = await (await GET()).json();
+
+    expect(payload.model).toBe("gemini-nano-banana-3");
+    expect(payload.modelAvailable).toBe(true);
+  });
+
+  it("reports modelAvailable as null when no key is configured", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "");
+
+    const payload = await (await GET()).json();
+
+    expect(payload.model).toBe("gemini-nano-banana-3");
+    expect(payload.modelAvailable).toBeNull();
   });
 });

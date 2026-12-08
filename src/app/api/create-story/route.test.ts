@@ -144,14 +144,29 @@ describe("POST /api/create-story", () => {
     expect(body.error).toContain("形式");
   });
 
-  it("passes the shared generation deadline to generateImage", async () => {
+  it("passes the shared generation deadline and the story aspect ratio to generateImage", async () => {
     const { filesToParts } = await import("@/utils/server/imageProcessing");
     vi.mocked(filesToParts).mockResolvedValue({ parts: [{ text: "processed" }] });
     mockGenerateImage.mockResolvedValue({ imageBase64: "x", mimeType: "image/png" });
 
     await POST(createRequest("picture-book", [new File(["a"], "a.png")]));
 
-    const signal = mockGenerateImage.mock.calls[0][3];
-    expect(signal).toBeInstanceOf(AbortSignal);
+    const options = mockGenerateImage.mock.calls[0][3] as {
+      abortSignal?: AbortSignal;
+      aspectRatio?: string;
+    };
+    expect(options.abortSignal).toBeInstanceOf(AbortSignal);
+    expect(options.aspectRatio).toBe("4:3");
+  });
+
+  it("uses a vertical aspect ratio for comics", async () => {
+    const { filesToParts } = await import("@/utils/server/imageProcessing");
+    vi.mocked(filesToParts).mockResolvedValue({ parts: [{ text: "processed" }] });
+    mockGenerateImage.mockResolvedValue({ imageBase64: "x", mimeType: "image/png" });
+
+    await POST(createRequest("comic", [new File(["a"], "a.png")]));
+
+    const options = mockGenerateImage.mock.calls[0][3] as { aspectRatio?: string };
+    expect(options.aspectRatio).toBe("9:16");
   });
 });

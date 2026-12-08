@@ -11,6 +11,13 @@ import { readFormData } from "@/utils/server/requestFormData";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
+/** Output shape per story type: a book spread, a vertical comic strip, a portrait newspaper page. */
+const STORY_TYPE_ASPECT_RATIOS: Record<string, string> = {
+  "picture-book": "4:3",
+  comic: "9:16",
+  newspaper: "3:4",
+};
+
 export async function POST(request: Request) {
   const auth = await withApiAuth("create-story");
   if (!auth.ok) return auth.response;
@@ -66,7 +73,10 @@ export async function POST(request: Request) {
       apiKey,
       parts,
       "ストーリー画像の生成に失敗しました。",
-      AbortSignal.timeout(IMAGE_GENERATION_TIMEOUT_MS),
+      {
+        abortSignal: AbortSignal.timeout(IMAGE_GENERATION_TIMEOUT_MS),
+        aspectRatio: STORY_TYPE_ASPECT_RATIOS[validStoryType],
+      },
     );
     if ("error" in generationResult) {
       return NextResponse.json(

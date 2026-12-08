@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
 const mockGenerateContent = vi.hoisted(() => vi.fn());
+const mockGetModel = vi.hoisted(() => vi.fn());
 
 vi.mock("@google/genai", async () => {
   // The real enum and error classes are needed: the mapping keys off the
   // SDK's own status codes and block reasons.
   const actual = await vi.importActual<typeof import("@google/genai")>("@google/genai");
   const MockGenAI = class {
-    models = { generateContent: mockGenerateContent };
+    models = { generateContent: mockGenerateContent, get: mockGetModel };
   };
   return { ...actual, GoogleGenAI: MockGenAI };
 });
@@ -23,7 +24,7 @@ vi.mock("@/utils/server/logger", () => ({
 import { ApiError, BlockedReason, FinishReason } from "@google/genai";
 
 import { GENERATION_ERROR_MESSAGES } from "@/utils/generationErrorMessages";
-import { generateImage } from "./imageGeneration";
+import { checkImageModel, generateImage } from "./imageGeneration";
 
 function imageResponse(base64: string | undefined, mimeType = "image/png"): unknown {
   return {
@@ -98,6 +99,22 @@ describe("generateImage", () => {
 
     expect(mockGenerateContent).toHaveBeenCalledWith(
       expect.objectContaining({ config: { abortSignal: signal } }),
+    );
+  });
+
+  it("passes the aspect ratio to the client config as imageConfig", async () => {
+    mockGenerateContent.mockResolvedValue(imageResponse("base64-data"));
+    const signal = new AbortController().signal;
+
+    await generateImage("test-key", [{ text: "prompt" }], "失敗メッセージ", {
+      abortSignal: signal,
+      aspectRatio: "9:16",
+    });
+
+    expect(mockGenerateContent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: { abortSignal: signal, imageConfig: { aspectRatio: "9:16" } },
+      }),
     );
   });
 
@@ -267,5 +284,30 @@ describe("generateImage", () => {
 
       expect(result).toEqual({ error: "失敗メッセージ", status: 502 });
     });
+  });
+});
+
+describe("checkImageModel", () => {
+  it("reports the model as available when models.get succeeds, then caches", async () => {
+    vi.stubEnv("GEMINI_IMAGE_MODEL", "model-check-ok");
+    mockGetModel.mockResolvedValue({ name: "models/model-check-ok" });
+
+    const first = await checkImageModel("test-key");
+    const second = await checkImageModel("test-key");
+
+    expect(first).toEqual({ model: "model-check-ok", available: true });
+    expect(second).toEqual(first);
+    expect(mockGetModel).toHaveBeenCalledTimes(1);
+    vi.unstubAllEnvs();
+  });
+
+  it("reports unavailable instead of throwing when models.get fails", async () => {
+    vi.stubEnv("GEMINI_IMAGE_MODEL", "model-check-missing");
+    mockGetModel.mockRejectedValue(new Error("not found"));
+
+    const result = await checkImageModel("test-key");
+
+    expect(result).toEqual({ model: "model-check-missing", available: false });
+    vi.unstubAllEnvs();
   });
 });
