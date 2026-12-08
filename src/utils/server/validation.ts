@@ -37,6 +37,21 @@ export const IconGenerateFormSchema = z.object({
     .max(MAX_ICON_UPLOADS, `画像は最大${MAX_ICON_UPLOADS}枚までアップロードできます`),
 });
 
+// Shared gallery save schema (JSON body of POST /api/gallery). The base64 cap
+// (~8 MB of image data) sits above anything the client-side size guard emits.
+export const GallerySaveSchema = z.object({
+  id: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .optional(),
+  createdAt: z.number().int().positive().optional(),
+  mode: z.enum(["freestyle", "icon", "story"]),
+  title: z.string().max(200).optional(),
+  prompt: z.string().max(MAX_PROMPT_LENGTH).optional(),
+  imageBase64: z.string().min(1).max(12_000_000),
+  mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+});
+
 // Create story form data schema
 export const CreateStoryFormSchema = z.object({
   storyType: z.enum(["picture-book", "comic", "newspaper"]).default("picture-book"),

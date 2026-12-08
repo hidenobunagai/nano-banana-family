@@ -2,7 +2,12 @@
 
 import { Button, cn } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import { deleteFromGallery, loadFromGallery, type GalleryItem } from "@/utils/galleryStorage";
+import {
+  deleteFromGallery,
+  galleryItemSrc,
+  loadFromGallery,
+  type GalleryItem,
+} from "@/utils/galleryStorage";
 import { Copy, Download, Image as ImageIcon, Trash2, X } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -16,10 +21,9 @@ interface GalleryModalProps {
 /**
  * Number of tiles rendered at once.
  *
- * The gallery keeps whole base64 images, so rendering every tile at once
- * builds one large string per artwork in memory. The follow-up is to split the
- * metadata from the image blobs into a separate store and load the blobs on
- * demand; until then the pages keep the rendering cost bounded.
+ * Shared items now load their images on demand from the server, but locally
+ * stored items still carry whole base64 images, so the pages keep the
+ * rendering cost bounded.
  */
 const GALLERY_PAGE_SIZE = 12;
 
@@ -43,6 +47,7 @@ export function GalleryModal({ isOpen, onClose, onSelectImage }: GalleryModalPro
   const [visibleCount, setVisibleCount] = useState(GALLERY_PAGE_SIZE);
   const [selectedItem, setSelectedItem] = useState<GalleryItem | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [usage, setUsage] = useState<{ total: number; mine: number } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -87,6 +92,24 @@ export function GalleryModal({ isOpen, onClose, onSelectImage }: GalleryModalPro
       ignore = true;
     };
   }, [isOpen, showError]);
+
+  // Today's generation counts (shared gallery header). Best effort: the
+  // gallery itself works without them.
+  useEffect(() => {
+    if (!isOpen) return;
+    let ignore = false;
+    fetch("/api/usage")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { total?: number; mine?: number } | null) => {
+        if (!ignore && data && typeof data.total === "number") {
+          setUsage({ total: data.total, mine: data.mine ?? 0 });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      ignore = true;
+    };
+  }, [isOpen]);
 
   // Focus trap and Escape handler
   useEffect(() => {
@@ -144,7 +167,7 @@ export function GalleryModal({ isOpen, onClose, onSelectImage }: GalleryModalPro
 
   const handleCopy = async (item: GalleryItem) => {
     try {
-      const response = await fetch(`data:${item.mimeType};base64,${item.imageBase64}`);
+      const response = await fetch(galleryItemSrc(item));
       const blob = await response.blob();
       await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
       showSuccess("画像をクリップボードにコピーしました！");
@@ -190,12 +213,19 @@ export function GalleryModal({ isOpen, onClose, onSelectImage }: GalleryModalPro
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--color-neutral-200)]">
           <div className="flex items-center gap-2">
             <ImageIcon className="w-5 h-5 text-[var(--color-primary-600)]" />
-            <h2
-              id="gallery-modal-title"
-              className="text-std-20 font-bold text-[var(--color-neutral-900)]"
-            >
-              作品ギャラリー ({items.length}件)
-            </h2>
+            <div>
+              <h2
+                id="gallery-modal-title"
+                className="text-std-20 font-bold text-[var(--color-neutral-900)]"
+              >
+                作品ギャラリー ({items.length}件)
+              </h2>
+              {usage && (
+                <p className="text-dns-14 text-[var(--color-neutral-500)]">
+                  今日の生成: 家族で{usage.total}回（あなた{usage.mine}回）
+                </p>
+              )}
+            </div>
           </div>
           <button
             ref={closeButtonRef}
@@ -259,7 +289,7 @@ export function GalleryModal({ isOpen, onClose, onSelectImage }: GalleryModalPro
                 <>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
                     {visibleItems.map((item) => {
-                      const src = `data:${item.mimeType};base64,${item.imageBase64}`;
+                      const src = galleryItemSrc(item);
                       const itemModeLabel = modeLabel(item.mode);
 
                       return (
@@ -354,7 +384,7 @@ export function GalleryModal({ isOpen, onClose, onSelectImage }: GalleryModalPro
             <div className="relative flex-1 my-4 flex items-center justify-center overflow-hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={`data:${selectedItem.mimeType};base64,${selectedItem.imageBase64}`}
+                src={galleryItemSrc(selectedItem)}
                 alt={selectedItem.title || selectedItem.prompt || "プレビュー"}
                 className="max-h-full max-w-full object-contain rounded-xl shadow-lg"
               />
@@ -371,7 +401,7 @@ export function GalleryModal({ isOpen, onClose, onSelectImage }: GalleryModalPro
                 コピー
               </Button>
               <a
-                href={`data:${selectedItem.mimeType};base64,${selectedItem.imageBase64}`}
+                href={galleryItemSrc(selectedItem)}
                 download={`gallery-${selectedItem.mode}-${selectedItem.createdAt}.${selectedItem.mimeType.replace("image/", "") || "png"}`}
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-[var(--radius-md)] bg-[var(--color-primary-600)] hover:bg-[var(--color-primary-700)] text-white text-dns-14 font-medium transition-colors"
               >

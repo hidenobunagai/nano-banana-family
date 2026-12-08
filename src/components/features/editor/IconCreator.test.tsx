@@ -98,7 +98,7 @@ describe("IconCreator", () => {
     expect(await screen.findByAltText("テスト連絡先 の生成アイコン")).toBeInTheDocument();
     expect(screen.getByAltText("テスト連絡先 の四角いプレビュー")).toBeInTheDocument();
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/icon-generate")).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/icon-generate",
       expect.objectContaining({ method: "POST", body: expect.any(FormData) }),

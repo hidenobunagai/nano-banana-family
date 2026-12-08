@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { withApiAuth } from "@/utils/server/withApiAuth";
 import { filesToParts } from "@/utils/server/imageProcessing";
 import { generateImage, IMAGE_GENERATION_TIMEOUT_MS } from "@/utils/server/imageGeneration";
+import { recordGeneration } from "@/utils/server/usageStore";
 import { FreestyleEditFormSchema } from "@/utils/server/validation";
 import { buildFreestylePrompt } from "@/utils/server/freestylePromptBuilder";
 import { handleApiError, validateFormData } from "@/utils/server/api-helpers";
@@ -56,6 +57,7 @@ export async function POST(request: Request) {
       );
     }
 
+    await recordGeneration(session.user?.email ?? "unknown");
     return NextResponse.json(generationResult);
   } catch (error) {
     return handleApiError(error, "freestyle-edit", session.user?.email ?? "unknown");
