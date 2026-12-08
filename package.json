@@ -23,7 +23,7 @@
     "@vercel/blob": "^2.9.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "framer-motion": "^12.23.26",
+    "framer-motion": "^14.14.0",
     "lucide-react": "^0.562.0",
     "next": "^16.4.6",
     "next-auth": "^4.24.15",
