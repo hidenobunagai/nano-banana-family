@@ -48,7 +48,7 @@ The three generation routes are `POST` multipart handlers on the Node.js runtime
 - `POST /api/freestyle-edit` edits up to five uploaded images based on a freeform prompt.
 - `POST /api/icon-generate` generates contact icons from up to three uploaded images plus name, style, and an optional custom prompt, enriching the prompt with the supplied URL's metadata and OG image when that page exposes one.
 - `POST /api/create-story` renders a picture book (`picture-book`), four-panel comic (`comic`), or family newspaper (`newspaper`) from up to five uploaded photos, driven by `storyType`, `tone`, `language`, and an optional `customPrompt`.
-- `GET /api/health` returns a liveness payload (`{ "status": "ok", "timestamp": "<ISO 8601>" }`). It is not exempt from `src/proxy.ts`, so it sits behind the NextAuth session check like every other non-static route.
+- `GET /api/health` returns a liveness payload (`{ "status": "ok", "timestamp": "<ISO 8601>", "model": "<image model>", "modelAvailable": true|false|null }`). The model check (`checkImageModel`, cached for 10 minutes) verifies the configured `GEMINI_IMAGE_MODEL` against the Gemini API so a mistyped model name is visible before it breaks generation; `modelAvailable` is `null` when no API key is configured. It is not exempt from `src/proxy.ts`, so it sits behind the NextAuth session check like every other non-static route.
 - `GET|POST /api/auth/*` handles NextAuth Google sign-in.
 
 Before submitting, the client checks the combined image size against Vercel's 4.5 MB request-body limit (`fitFormDataImagesWithinTotalSize` in `src/utils/imageSizeGuard.ts`): oversized sets are progressively shrunk (long edge 1600 → 1280 → 1024 → 800 px), and a set that still does not fit fails with an in-app error instead of a platform 413 that bypasses the app's error handling.
@@ -67,14 +67,14 @@ Local development now uses `dotenvx` with the Next.js env-file convention. Verce
 
 The app expects:
 
-| Variable                           | Description                                                     |
-| ---------------------------------- | --------------------------------------------------------------- |
-| `AUTH_SECRET` or `NEXTAUTH_SECRET` | NextAuth secret (`openssl rand -base64 32`)                     |
-| `AUTH_GOOGLE_ID`                   | Google OAuth client ID                                          |
-| `AUTH_GOOGLE_SECRET`               | Google OAuth client secret                                      |
-| `ALLOWED_EMAILS`                   | Comma-separated list of emails allowed to sign in               |
-| `GEMINI_API_KEY`                   | Google Gemini API key                                           |
-| `GEMINI_IMAGE_MODEL`               | Optional model override (default `gemini-3.1-flash-lite-image`) |
+| Variable                           | Description                                              |
+| ---------------------------------- | -------------------------------------------------------- |
+| `AUTH_SECRET` or `NEXTAUTH_SECRET` | NextAuth secret (`openssl rand -base64 32`)              |
+| `AUTH_GOOGLE_ID`                   | Google OAuth client ID                                   |
+| `AUTH_GOOGLE_SECRET`               | Google OAuth client secret                               |
+| `ALLOWED_EMAILS`                   | Comma-separated list of emails allowed to sign in        |
+| `GEMINI_API_KEY`                   | Google Gemini API key                                    |
+| `GEMINI_IMAGE_MODEL`               | Optional model override (default `gemini-nano-banana-3`) |
 
 Set up local secrets with `dotenvx`:
 

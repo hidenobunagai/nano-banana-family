@@ -86,12 +86,11 @@ export async function POST(request: Request) {
 
     parts.push({ text: prompt });
 
-    const generationResult = await generateImage(
-      apiKey,
-      parts,
-      "アイコンの生成に失敗しました。",
-      AbortSignal.timeout(IMAGE_GENERATION_TIMEOUT_MS),
-    );
+    const generationResult = await generateImage(apiKey, parts, "アイコンの生成に失敗しました。", {
+      abortSignal: AbortSignal.timeout(IMAGE_GENERATION_TIMEOUT_MS),
+      // Contact icons are displayed square everywhere they are used.
+      aspectRatio: "1:1",
+    });
     if ("error" in generationResult) {
       return NextResponse.json(
         { error: generationResult.error },

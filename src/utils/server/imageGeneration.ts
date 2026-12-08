@@ -18,9 +18,50 @@ import { GENERATION_ERROR_MESSAGES } from "@/utils/generationErrorMessages";
 import { logger } from "@/utils/server/logger";
 import { ImageGenerationResponseSchema } from "@/utils/server/validation";
 
-const FALLBACK_MODEL = "gemini-3.1-flash-lite-image";
+const FALLBACK_MODEL = "gemini-nano-banana-3";
 function getDefaultModel(): string {
   return process.env.GEMINI_IMAGE_MODEL ?? FALLBACK_MODEL;
+}
+
+/** The image model the routes will use (env override or the fallback). */
+export function getImageModelName(): string {
+  return getDefaultModel();
+}
+
+export interface GenerateImageOptions {
+  abortSignal?: AbortSignal;
+  /** Passed to Gemini as imageConfig.aspectRatio (e.g. "4:3", "9:16"). */
+  aspectRatio?: string;
+}
+
+const MODEL_CHECK_CACHE_MS = 10 * 60 * 1000;
+const modelCheckCache = new Map<string, { checkedAt: number; available: boolean }>();
+
+/**
+ * Verify once (then cached for 10 minutes) that the configured image model
+ * is reachable with the given API key, so a mistyped GEMINI_IMAGE_MODEL is
+ * visible in /api/health and the logs instead of failing every generation.
+ * Never throws: an unreachable check reports `available: false`.
+ */
+export async function checkImageModel(
+  apiKey: string,
+): Promise<{ model: string; available: boolean }> {
+  const model = getDefaultModel();
+  const cached = modelCheckCache.get(model);
+  if (cached && Date.now() - cached.checkedAt < MODEL_CHECK_CACHE_MS) {
+    return { model, available: cached.available };
+  }
+
+  let available = false;
+  try {
+    const client = new GoogleGenAI({ apiKey });
+    await client.models.get({ model, config: { abortSignal: AbortSignal.timeout(5000) } });
+    available = true;
+  } catch (error) {
+    logger.error("gemini image model check failed", error, { model });
+  }
+  modelCheckCache.set(model, { checkedAt: Date.now(), available });
+  return { model, available };
 }
 
 /**
@@ -130,16 +171,25 @@ export async function generateImage(
   apiKey: string,
   parts: Part[],
   failureMessage: string,
-  abortSignal?: AbortSignal,
+  abortSignalOrOptions?: AbortSignal | GenerateImageOptions,
 ): Promise<GeneratedImage | GenerationFailure> {
+  const options: GenerateImageOptions =
+    abortSignalOrOptions instanceof AbortSignal
+      ? { abortSignal: abortSignalOrOptions }
+      : (abortSignalOrOptions ?? {});
+  const abortSignal = options.abortSignal;
   const client = new GoogleGenAI({ apiKey });
+
+  const config: { abortSignal?: AbortSignal; imageConfig?: { aspectRatio: string } } = {};
+  if (abortSignal) config.abortSignal = abortSignal;
+  if (options.aspectRatio) config.imageConfig = { aspectRatio: options.aspectRatio };
 
   let response: GenerateContentResponse;
   try {
     response = await client.models.generateContent({
       model: getDefaultModel(),
       contents: [{ role: "user", parts }],
-      config: abortSignal ? { abortSignal } : undefined,
+      config: Object.keys(config).length > 0 ? config : undefined,
     });
   } catch (error) {
     if (abortSignal?.aborted) {
