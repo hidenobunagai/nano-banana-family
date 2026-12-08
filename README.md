@@ -11,7 +11,7 @@ Family-only image editing studio built with Next.js and Google Gemini. It authen
 - HEIC/HEIF photos from iPhones are accepted and converted to JPEG in the browser where the browser can decode them (Safari); browsers that cannot decode HEIC get a specific message explaining how to export the photo as JPEG
 - Story mode turns uploaded photos into a picture book, a four-panel comic, or a family newspaper, with a selectable tone (funny / cute / adventure / warm), output language (Japanese / English), and an optional custom prompt
 - One-click preview/reset workflow for uploading and generating results
-- Browser-local gallery for every generated result, backed by IndexedDB, with preview, copy, download, delete, and filtering by creation mode (freestyle / icon / story)
+- Shared family gallery for every generated result, backed by Vercel Blob with an IndexedDB offline fallback, with preview, copy, download, delete, and filtering by creation mode (freestyle / icon / story)
 - Built-in observability with `@vercel/analytics`
 - Health probe at `GET /api/health`
 - Ready for Vercel deployment with App Router, TypeScript, and NextAuth
@@ -69,14 +69,15 @@ Local development now uses `dotenvx` with the Next.js env-file convention. Verce
 
 The app expects:
 
-| Variable                           | Description                                              |
-| ---------------------------------- | -------------------------------------------------------- |
-| `AUTH_SECRET` or `NEXTAUTH_SECRET` | NextAuth secret (`openssl rand -base64 32`)              |
-| `AUTH_GOOGLE_ID`                   | Google OAuth client ID                                   |
-| `AUTH_GOOGLE_SECRET`               | Google OAuth client secret                               |
-| `ALLOWED_EMAILS`                   | Comma-separated list of emails allowed to sign in        |
-| `GEMINI_API_KEY`                   | Google Gemini API key                                    |
-| `GEMINI_IMAGE_MODEL`               | Optional model override (default `gemini-nano-banana-3`) |
+| Variable                           | Description                                                                                                 |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `AUTH_SECRET` or `NEXTAUTH_SECRET` | NextAuth secret (`openssl rand -base64 32`)                                                                 |
+| `AUTH_GOOGLE_ID`                   | Google OAuth client ID                                                                                      |
+| `AUTH_GOOGLE_SECRET`               | Google OAuth client secret                                                                                  |
+| `ALLOWED_EMAILS`                   | Comma-separated list of emails allowed to sign in                                                           |
+| `GEMINI_API_KEY`                   | Google Gemini API key                                                                                       |
+| `BLOB_READ_WRITE_TOKEN`            | Vercel Blob token for the shared gallery and usage counts (set automatically when the Blob store is linked) |
+| `GEMINI_IMAGE_MODEL`               | Optional model override (default `gemini-nano-banana-3`)                                                    |
 
 Set up local secrets with `dotenvx`:
 
@@ -158,10 +159,10 @@ or connect the GitHub repo in the Vercel dashboard for automatic deployments. An
 - Service worker registration is disabled during local development (`next dev`); run `bun run build && bun run start` to test the PWA locally over HTTPS.
 - The service worker is compiled at build time and served from `/serwist/sw.js` by `src/app/serwist/[path]/route.ts`. Nothing is written to `public/`, which holds only the checked-in static files.
 
-## Local Gallery
+## Gallery
 
-- Every result from all three modes is saved to IndexedDB (`hide-nb-studio-gallery` → `artworks`), so the gallery is per-browser and per-device: it is never uploaded to the server and does not follow you to another device.
-- The database name still carries the previous app name on purpose. Renaming it would orphan the gallery that is already stored in every family member's browser, so it stays as it is.
-- Only the newest 50 items are kept; older entries are pruned on each save.
+- Every result from all three modes is saved to the shared family gallery in Vercel Blob (private store), served through `/api/gallery`, so the whole family sees the same artworks on every device. Only the newest 100 items are kept; older entries and their image blobs are pruned on each save.
+- The gallery API is a thin layer over a JSON index (`gallery/index.json`) plus one blob per image (`gallery/images/<id>.<ext>`); images are streamed back through `/api/gallery/<id>/image` behind the usual login, never through public blob URLs.
+- The previous per-device IndexedDB gallery (`hide-nb-studio-gallery` → `artworks`) is kept as the offline fallback: when the API is unreachable the gallery reads and writes locally as before, and artworks stored locally before the shared gallery existed are migrated to it on the first successful open (flag `nb-gallery-migrated-v1` in localStorage). The database name still carries the previous app name on purpose — renaming it would orphan those local artworks.
 - Where IndexedDB is unavailable, `src/utils/galleryStorage.ts` falls back to an in-memory store, so items survive only until the page reloads.
-- A failed IndexedDB write returns `null` and the UI shows an error toast instead of silently pretending the artwork was stored. Clearing site data deletes the gallery.
+- Generation counts are recorded per user per day (Asia/Tokyo) in `usage/<date>.json` in the same Blob store, best-effort — a recording failure never fails a generation. `GET /api/usage` returns today's total and the caller's own count, shown in the gallery header.

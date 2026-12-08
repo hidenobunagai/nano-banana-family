@@ -6,6 +6,7 @@ import { withApiAuth } from "@/utils/server/withApiAuth";
 import { handleApiError, validateFormData } from "@/utils/server/api-helpers";
 import { filesToParts, fetchOgImage } from "@/utils/server/imageProcessing";
 import { generateImage, IMAGE_GENERATION_TIMEOUT_MS } from "@/utils/server/imageGeneration";
+import { recordGeneration } from "@/utils/server/usageStore";
 import { fetchUrlMetadata } from "@/utils/server/urlMetadata";
 import { IconGenerateFormSchema } from "@/utils/server/validation";
 import { readFormData } from "@/utils/server/requestFormData";
@@ -98,6 +99,7 @@ export async function POST(request: Request) {
       );
     }
 
+    await recordGeneration(session.user?.email ?? "unknown");
     return NextResponse.json(generationResult);
   } catch (error) {
     return handleApiError(error, "icon-generate", session.user?.email ?? "unknown");
