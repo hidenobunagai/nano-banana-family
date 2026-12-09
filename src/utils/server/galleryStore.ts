@@ -26,10 +26,69 @@ export interface SharedGalleryEntry {
 const INDEX_PATHNAME = "gallery/index.json";
 export const MAX_SHARED_GALLERY_ITEMS = 100;
 
+const VALID_MODES: ReadonlySet<string> = new Set(["freestyle", "icon", "story"]);
+
 function extensionFor(mimeType: string): string {
   if (mimeType === "image/jpeg") return "jpg";
   if (mimeType === "image/webp") return "webp";
   return "png";
+}
+
+/**
+ * Validate one raw index entry. The index is a single JSON blob rewritten on
+ * every change, so one malformed entry (an interrupted or hand-edited write,
+ * or an entry written by an older build) must not poison the whole gallery:
+ * an entry with a non-finite `createdAt` breaks the newest-first sort, a
+ * missing `pathname` makes image fetch/delete call Blob with `undefined`,
+ * and a duplicate id makes delete remove more than the caller asked for.
+ * Returns null for entries that cannot be used safely; non-string optional
+ * fields (`title` / `prompt`) are stripped instead of dropping the entry.
+ */
+function sanitizeEntry(value: unknown): SharedGalleryEntry | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || raw.id.length === 0) return null;
+  if (typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt)) return null;
+  if (typeof raw.mode !== "string" || !VALID_MODES.has(raw.mode)) return null;
+  if (typeof raw.mimeType !== "string" || !raw.mimeType.startsWith("image/")) return null;
+  if (typeof raw.pathname !== "string" || raw.pathname.length === 0) return null;
+
+  const entry: SharedGalleryEntry = {
+    id: raw.id,
+    createdAt: raw.createdAt,
+    mode: raw.mode as SharedGalleryEntry["mode"],
+    mimeType: raw.mimeType,
+    pathname: raw.pathname,
+  };
+  if (typeof raw.title === "string") entry.title = raw.title;
+  if (typeof raw.prompt === "string") entry.prompt = raw.prompt;
+  return entry;
+}
+
+/**
+ * Sanitize a parsed index: drop unusable entries and duplicate ids, keeping
+ * the newest entry for each id so listing, fetching, deleting and pruning
+ * all operate on exactly one entry per artwork.
+ */
+function sanitizeIndex(parsed: unknown[]): SharedGalleryEntry[] {
+  const valid: SharedGalleryEntry[] = [];
+  for (const value of parsed) {
+    const entry = sanitizeEntry(value);
+    if (entry) valid.push(entry);
+  }
+  const seen = new Set<string>();
+  const deduped = newestFirst(valid).filter((entry) => {
+    if (seen.has(entry.id)) return false;
+    seen.add(entry.id);
+    return true;
+  });
+  const dropped = parsed.length - deduped.length;
+  if (dropped > 0) {
+    logger.warn("shared gallery index dropped invalid or duplicate entries", { dropped });
+  }
+  return deduped;
 }
 
 async function readIndex(): Promise<SharedGalleryEntry[]> {
@@ -40,7 +99,11 @@ async function readIndex(): Promise<SharedGalleryEntry[]> {
   const text = await new Response(result.stream).text();
   try {
     const parsed: unknown = JSON.parse(text);
-    return Array.isArray(parsed) ? (parsed as SharedGalleryEntry[]) : [];
+    if (!Array.isArray(parsed)) {
+      logger.error("shared gallery index is not a JSON array");
+      return [];
+    }
+    return sanitizeIndex(parsed);
   } catch {
     logger.error("shared gallery index is not valid JSON");
     return [];

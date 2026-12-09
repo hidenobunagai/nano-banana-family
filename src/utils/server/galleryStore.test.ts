@@ -79,6 +79,99 @@ describe("galleryStore", () => {
     expect(await deleteSharedGalleryItem("a")).toBe(false);
   });
 
+  function seedIndex(entries: unknown) {
+    blobStore.set("gallery/index.json", {
+      body: JSON.stringify(entries),
+      contentType: "application/json",
+    });
+  }
+
+  function validEntry(id: string, createdAt: number) {
+    return {
+      id,
+      createdAt,
+      mode: "freestyle",
+      prompt: `p-${id}`,
+      mimeType: "image/png",
+      pathname: `gallery/images/${id}.png`,
+    };
+  }
+
+  it("drops malformed index entries instead of letting them break the gallery", async () => {
+    seedIndex([
+      validEntry("good", 100),
+      { id: "no-pathname", createdAt: 300, mode: "freestyle", mimeType: "image/png" },
+      {
+        id: "bad-date",
+        createdAt: "yesterday",
+        mode: "freestyle",
+        mimeType: "image/png",
+        pathname: "gallery/images/bad-date.png",
+      },
+      {
+        id: "bad-mode",
+        createdAt: 200,
+        mode: "video",
+        mimeType: "image/png",
+        pathname: "gallery/images/bad-mode.png",
+      },
+      {
+        id: "bad-mime",
+        createdAt: 200,
+        mode: "icon",
+        mimeType: "text/html",
+        pathname: "gallery/images/bad-mime.png",
+      },
+      {
+        id: "",
+        createdAt: 200,
+        mode: "icon",
+        mimeType: "image/png",
+        pathname: "gallery/images/empty.png",
+      },
+      null,
+      "not-an-object",
+      42,
+    ]);
+
+    const items = await listSharedGallery();
+    expect(items.map((i) => i.id)).toEqual(["good"]);
+  });
+
+  it("keeps only the newest entry when the index contains a duplicate id", async () => {
+    seedIndex([validEntry("dup", 100), { ...validEntry("dup", 300), prompt: "newest" }]);
+
+    const items = await listSharedGallery();
+    expect(items).toHaveLength(1);
+    expect(items[0].createdAt).toBe(300);
+    expect(items[0].prompt).toBe("newest");
+  });
+
+  it("strips non-string optional fields instead of dropping the entry", async () => {
+    seedIndex([{ ...validEntry("a", 100), title: 42, prompt: { text: "x" } }]);
+
+    const items = await listSharedGallery();
+    expect(items).toHaveLength(1);
+    expect(items[0].title).toBeUndefined();
+    expect(items[0].prompt).toBeUndefined();
+  });
+
+  it("treats ids from dropped entries as missing for fetch and delete", async () => {
+    seedIndex([{ id: "broken", createdAt: 100, mode: "freestyle", mimeType: "image/png" }]);
+
+    expect(await getSharedGalleryImage("broken")).toBeNull();
+    expect(await deleteSharedGalleryItem("broken")).toBe(false);
+  });
+
+  it("rewrites a clean index when adding after corruption", async () => {
+    seedIndex([validEntry("good", 100), { id: "broken", createdAt: 999 }]);
+
+    await addSharedGalleryItem(meta("fresh", 200), Buffer.from("FFF"));
+
+    const items = await listSharedGallery();
+    expect(items.map((i) => i.id)).toEqual(["fresh", "good"]);
+  });
+
   it("prunes the oldest items beyond the shared cap", async () => {
     for (let i = 0; i < MAX_SHARED_GALLERY_ITEMS + 1; i++) {
       await addSharedGalleryItem(meta(`art-${i}`, i + 1), Buffer.from("x"));
