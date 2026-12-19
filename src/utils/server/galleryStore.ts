@@ -28,6 +28,9 @@ export const MAX_SHARED_GALLERY_ITEMS = 100;
 
 const VALID_MODES: ReadonlySet<string> = new Set(["freestyle", "icon", "story"]);
 
+/** Ids the gallery routes accept and generate (`GallerySaveSchema` / `art_…`). */
+const VALID_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
 function extensionFor(mimeType: string): string {
   if (mimeType === "image/jpeg") return "jpg";
   if (mimeType === "image/webp") return "webp";
@@ -41,6 +44,11 @@ function extensionFor(mimeType: string): string {
  * an entry with a non-finite `createdAt` breaks the newest-first sort, a
  * missing `pathname` makes image fetch/delete call Blob with `undefined`,
  * and a duplicate id makes delete remove more than the caller asked for.
+ * The `pathname` must also be exactly the path `addSharedGalleryItem`
+ * writes for that id and mime type: any other value (the index itself,
+ * a `usage/<date>.json` counts file, a traversal spelling, or a path
+ * whose extension disagrees with the mime type) would let fetch, delete
+ * and prune read or delete a Blob that is not this artwork's image.
  * Returns null for entries that cannot be used safely; non-string optional
  * fields (`title` / `prompt`) are stripped instead of dropping the entry.
  */
@@ -49,11 +57,11 @@ function sanitizeEntry(value: unknown): SharedGalleryEntry | null {
     return null;
   }
   const raw = value as Record<string, unknown>;
-  if (typeof raw.id !== "string" || raw.id.length === 0) return null;
+  if (typeof raw.id !== "string" || !VALID_ID_PATTERN.test(raw.id)) return null;
   if (typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt)) return null;
   if (typeof raw.mode !== "string" || !VALID_MODES.has(raw.mode)) return null;
   if (typeof raw.mimeType !== "string" || !raw.mimeType.startsWith("image/")) return null;
-  if (typeof raw.pathname !== "string" || raw.pathname.length === 0) return null;
+  if (raw.pathname !== `gallery/images/${raw.id}.${extensionFor(raw.mimeType)}`) return null;
 
   const entry: SharedGalleryEntry = {
     id: raw.id,

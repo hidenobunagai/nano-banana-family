@@ -138,6 +138,45 @@ describe("galleryStore", () => {
     expect(items.map((i) => i.id)).toEqual(["good"]);
   });
 
+  it("drops entries whose pathname is not the artwork's own image path", async () => {
+    seedIndex([
+      validEntry("good", 100),
+      { ...validEntry("points-at-index", 200), pathname: "gallery/index.json" },
+      { ...validEntry("points-at-usage", 200), pathname: "usage/2026-01-01.json" },
+      { ...validEntry("traversal", 200), pathname: "gallery/images/../index.json" },
+      { ...validEntry("wrong-id", 200), pathname: "gallery/images/other.png" },
+      { ...validEntry("wrong-ext", 200), pathname: "gallery/images/wrong-ext.jpg" },
+      { ...validEntry("other-prefix", 200), pathname: "other/images/other-prefix.png" },
+    ]);
+
+    const items = await listSharedGallery();
+    expect(items.map((i) => i.id)).toEqual(["good"]);
+  });
+
+  it("drops entries whose id cannot be a gallery id", async () => {
+    seedIndex([
+      validEntry("good", 100),
+      { ...validEntry("has/slash", 200), pathname: "gallery/images/has/slash.png" },
+      { ...validEntry("has space", 200), pathname: "gallery/images/has space.png" },
+      { ...validEntry("x".repeat(65), 200), pathname: `gallery/images/${"x".repeat(65)}.png` },
+    ]);
+
+    const items = await listSharedGallery();
+    expect(items.map((i) => i.id)).toEqual(["good"]);
+  });
+
+  it("never fetches or deletes a non-image blob through a poisoned pathname", async () => {
+    blobStore.set("usage/2026-01-01.json", {
+      body: JSON.stringify({ "family@example.com": 3 }),
+      contentType: "application/json",
+    });
+    seedIndex([{ ...validEntry("evil", 100), pathname: "usage/2026-01-01.json" }]);
+
+    expect(await getSharedGalleryImage("evil")).toBeNull();
+    expect(await deleteSharedGalleryItem("evil")).toBe(false);
+    expect(blobStore.has("usage/2026-01-01.json")).toBe(true);
+  });
+
   it("keeps only the newest entry when the index contains a duplicate id", async () => {
     seedIndex([validEntry("dup", 100), { ...validEntry("dup", 300), prompt: "newest" }]);
 
