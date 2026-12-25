@@ -315,6 +315,38 @@ describe("galleryStorage", () => {
     expect(fake.state.closeCalls).toBe(3);
   });
 
+  it("drops malformed local records on load and strips non-string optional fields", async () => {
+    const fake = createFakeIndexedDB();
+    vi.stubGlobal("indexedDB", fake.factory);
+
+    const valid: GalleryItem = {
+      id: "art-valid",
+      createdAt: 10,
+      mode: "icon",
+      mimeType: "image/png",
+      imageBase64: "QUJD",
+    };
+    fake.records.set(valid.id, valid);
+    fake.records.set("art-nan", { ...valid, id: "art-nan", createdAt: Number.NaN });
+    fake.records.set("art-mode", {
+      ...valid,
+      id: "art-mode",
+      mode: "video" as GalleryItem["mode"],
+    });
+    fake.records.set("art-empty", { ...valid, id: "art-empty", imageBase64: "" });
+    fake.records.set("art-title", {
+      ...valid,
+      id: "art-title",
+      createdAt: 20,
+      title: 42 as unknown as string,
+    });
+
+    const items = await loadFromGallery();
+
+    expect(items.map((item) => item.id)).toEqual(["art-title", "art-valid"]);
+    expect(items[0].title).toBeUndefined();
+  });
+
   it("keeps the in-memory fallback when IndexedDB is unavailable", async () => {
     vi.stubGlobal("indexedDB", undefined);
 
