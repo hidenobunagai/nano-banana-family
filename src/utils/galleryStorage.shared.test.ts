@@ -138,6 +138,82 @@ describe("galleryStorage shared layer", () => {
     expect(window.localStorage.getItem("nb-gallery-migrated-v1")).toBe("1");
   });
 
+  it("drops malformed shared items and duplicate ids on load", async () => {
+    window.localStorage.setItem("nb-gallery-migrated-v1", "1");
+    const valid = {
+      id: "art-good",
+      createdAt: 10,
+      mode: "freestyle",
+      mimeType: "image/png",
+      imageUrl: "/api/gallery/art-good/image",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse({
+          items: [
+            valid,
+            // Duplicate id with an older timestamp: the newest entry wins.
+            { ...valid, createdAt: 5, prompt: "古い複製" },
+            { ...valid, id: "art-nan", createdAt: Number.NaN },
+            { ...valid, id: "art-mode", mode: "video" },
+            { ...valid, id: "art-mime", mimeType: "text/html" },
+            // imageUrl that is not this artwork's gallery image URL.
+            { ...valid, id: "art-url", imageUrl: "https://example.com/art-url.png" },
+            {
+              ...valid,
+              id: "art-title",
+              createdAt: 20,
+              title: 42,
+              imageUrl: "/api/gallery/art-title/image",
+            },
+            "not-an-object",
+          ],
+        }),
+      ),
+    );
+    const { loadFromGallery } = await import("./galleryStorage");
+
+    const items = await loadFromGallery();
+
+    expect(items.map((item) => item.id)).toEqual(["art-title", "art-good"]);
+    // A non-string title is stripped instead of dropping the whole item.
+    expect(items[0].title).toBeUndefined();
+    expect(items[1].prompt).toBeUndefined();
+  });
+
+  it("falls back to the local store when the API returns a malformed item", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(
+          {
+            item: {
+              id: "art-bad",
+              createdAt: 42,
+              mode: "freestyle",
+              mimeType: "image/png",
+              imageUrl: "https://example.com/art-bad.png",
+            },
+          },
+          201,
+        ),
+      ),
+    );
+    const { saveToGallery } = await import("./galleryStorage");
+
+    const saved = await saveToGallery({
+      mode: "freestyle",
+      imageBase64: "QUJD",
+      mimeType: "image/png",
+    });
+
+    expect(saved).not.toBeNull();
+    expect(saved?.id).not.toBe("art-bad");
+    expect(saved?.imageUrl).toBeUndefined();
+    expect(saved?.imageBase64).toBe("QUJD");
+  });
+
   it("deletes through the API", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);

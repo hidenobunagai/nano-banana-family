@@ -28,6 +28,97 @@ export function galleryItemSrc(item: GalleryItem): string {
   return item.imageBase64 ? `data:${item.mimeType};base64,${item.imageBase64}` : "";
 }
 
+const VALID_GALLERY_MODES: ReadonlySet<string> = new Set(["freestyle", "icon", "story"]);
+
+/** Ids the gallery routes accept and generate (mirrors the server-side pattern). */
+const VALID_GALLERY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Validate the fields every gallery item needs, whichever store it came
+ * from. Both load paths hand this module data it did not write in this
+ * session — a shared-gallery response from another build, or an IndexedDB
+ * record written by an older build or edited by hand — and the gallery UI
+ * trusts the result: a non-finite `createdAt` breaks the newest-first sort
+ * and the date rendering, an unknown `mode` or `mimeType` produces broken
+ * labels and `data:undefined;base64,…` sources, and a duplicate id breaks
+ * React keys and makes delete act on more than the caller asked for.
+ * Returns null for items that cannot be displayed safely; non-string
+ * optional fields (`title` / `prompt`) are stripped instead of dropping
+ * the item.
+ */
+function sanitizeGalleryBase(value: unknown): GalleryItem | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || !VALID_GALLERY_ID_PATTERN.test(raw.id)) return null;
+  if (typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt)) return null;
+  if (typeof raw.mode !== "string" || !VALID_GALLERY_MODES.has(raw.mode)) return null;
+  if (typeof raw.mimeType !== "string" || !raw.mimeType.startsWith("image/")) return null;
+
+  const item: GalleryItem = {
+    id: raw.id,
+    createdAt: raw.createdAt,
+    mode: raw.mode as GalleryItem["mode"],
+    mimeType: raw.mimeType,
+  };
+  if (typeof raw.title === "string") item.title = raw.title;
+  if (typeof raw.prompt === "string") item.prompt = raw.prompt;
+  return item;
+}
+
+/**
+ * Validate an item from the shared gallery API. Its `imageUrl` must be
+ * exactly the URL the gallery route builds for that id: the modal fetches
+ * and downloads through it, so any other value (an external URL, another
+ * artwork's image, a traversal spelling) must not reach the UI.
+ */
+function sanitizeSharedGalleryItem(value: unknown): GalleryItem | null {
+  const item = sanitizeGalleryBase(value);
+  if (!item) return null;
+  const raw = value as Record<string, unknown>;
+  if (raw.imageUrl !== `/api/gallery/${item.id}/image`) return null;
+  item.imageUrl = raw.imageUrl;
+  return item;
+}
+
+/**
+ * Validate an item from the local (IndexedDB / in-memory) store. A local
+ * item is only displayable with its inline image data, or with a shared
+ * image URL that passes the same check as a server item.
+ */
+function sanitizeLocalGalleryItem(value: unknown): GalleryItem | null {
+  const item = sanitizeGalleryBase(value);
+  if (!item) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.imageBase64 === "string" && raw.imageBase64.length > 0) {
+    item.imageBase64 = raw.imageBase64;
+    return item;
+  }
+  if (raw.imageUrl === `/api/gallery/${item.id}/image`) {
+    item.imageUrl = raw.imageUrl;
+    return item;
+  }
+  return null;
+}
+
+/** Sanitize a loaded list: drop unusable items and duplicate ids (newest wins), newest first. */
+function sanitizeGalleryItems(
+  values: unknown[],
+  sanitizeOne: (value: unknown) => GalleryItem | null,
+): GalleryItem[] {
+  const valid: GalleryItem[] = [];
+  for (const value of values) {
+    const item = sanitizeOne(value);
+    if (item) valid.push(item);
+  }
+  valid.sort((a, b) => b.createdAt - a.createdAt);
+  const seen = new Set<string>();
+  return valid.filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+}
+
 // The old name is kept on purpose: renaming the database would orphan every
 // gallery the family has already saved in this browser.
 const DB_NAME = "hide-nb-studio-gallery";
@@ -59,7 +150,7 @@ function closeDB(db: IDBDatabase | null): void {
 
 /** The in-memory fallback store, newest first. */
 function memoryItems(): GalleryItem[] {
-  return Array.from(memoryStore.values()).sort((a, b) => b.createdAt - a.createdAt);
+  return sanitizeGalleryItems(Array.from(memoryStore.values()), sanitizeLocalGalleryItem);
 }
 
 function openDB(): Promise<IDBDatabase> {
@@ -224,9 +315,8 @@ async function loadFromLegacyGallery(): Promise<GalleryItem[]> {
     read = new Promise<GalleryItem[]>((resolve, reject) => {
       const req = store.getAll();
       req.onsuccess = () => {
-        const results = (req.result as GalleryItem[]) || [];
-        results.sort((a, b) => b.createdAt - a.createdAt);
-        resolve(results);
+        const results = (req.result as unknown[]) || [];
+        resolve(sanitizeGalleryItems(results, sanitizeLocalGalleryItem));
       };
       req.onerror = () => reject(req.error);
     });
@@ -317,7 +407,10 @@ async function postToSharedGallery(
     if (!response.ok) return null;
     const data: unknown = await response.json();
     if (data && typeof data === "object" && "item" in data) {
-      return (data as { item: SharedGalleryItem }).item;
+      // A malformed item is treated like a failed save, so the caller
+      // falls back to the local store instead of rendering it.
+      const item = sanitizeSharedGalleryItem((data as { item: unknown }).item);
+      return item as SharedGalleryItem | null;
     }
     return null;
   } catch {
@@ -416,7 +509,10 @@ export async function loadFromGallery(): Promise<GalleryItem[]> {
     if (response.ok) {
       const data: unknown = await response.json();
       if (data && typeof data === "object" && "items" in data) {
-        return (data as { items: SharedGalleryItem[] }).items;
+        const items = (data as { items: unknown }).items;
+        if (Array.isArray(items)) {
+          return sanitizeGalleryItems(items, sanitizeSharedGalleryItem);
+        }
       }
     }
   } catch {
