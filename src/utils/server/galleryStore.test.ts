@@ -38,7 +38,9 @@ import {
   addSharedGalleryItem,
   deleteSharedGalleryItem,
   getSharedGalleryImage,
+  isPlausibleCreatedAt,
   listSharedGallery,
+  MAX_CREATED_AT_FUTURE_MS,
   MAX_SHARED_GALLERY_ITEMS,
 } from "./galleryStore";
 
@@ -136,6 +138,40 @@ describe("galleryStore", () => {
 
     const items = await listSharedGallery();
     expect(items.map((i) => i.id)).toEqual(["good"]);
+  });
+
+  it("isPlausibleCreatedAt accepts past and slightly-future times only", () => {
+    const now = 1_700_000_000_000;
+    expect(isPlausibleCreatedAt(1, now)).toBe(true);
+    expect(isPlausibleCreatedAt(now, now)).toBe(true);
+    expect(isPlausibleCreatedAt(now + MAX_CREATED_AT_FUTURE_MS, now)).toBe(true);
+    expect(isPlausibleCreatedAt(now + MAX_CREATED_AT_FUTURE_MS + 1, now)).toBe(false);
+    expect(isPlausibleCreatedAt(0, now)).toBe(false);
+    expect(isPlausibleCreatedAt(-1, now)).toBe(false);
+    expect(isPlausibleCreatedAt(Number.NaN, now)).toBe(false);
+    expect(isPlausibleCreatedAt(Number.POSITIVE_INFINITY, now)).toBe(false);
+    expect(isPlausibleCreatedAt("100", now)).toBe(false);
+    expect(isPlausibleCreatedAt(undefined, now)).toBe(false);
+  });
+
+  it("drops entries whose createdAt is not a plausible save time", async () => {
+    seedIndex([
+      validEntry("good", 100),
+      validEntry("zero", 0),
+      validEntry("negative", -100),
+      // A year ahead of the real clock: would pin itself to the top forever.
+      validEntry("far-future", Date.now() + 365 * 24 * 60 * 60 * 1000),
+    ]);
+
+    const items = await listSharedGallery();
+    expect(items.map((i) => i.id)).toEqual(["good"]);
+  });
+
+  it("keeps an entry whose createdAt is only slightly ahead of the server clock", async () => {
+    seedIndex([validEntry("skewed", Date.now() + 60 * 60 * 1000)]);
+
+    const items = await listSharedGallery();
+    expect(items.map((i) => i.id)).toEqual(["skewed"]);
   });
 
   it("drops entries whose pathname is not the artwork's own image path", async () => {

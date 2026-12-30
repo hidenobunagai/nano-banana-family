@@ -37,6 +37,13 @@ export const IconGenerateFormSchema = z.object({
     .max(MAX_ICON_UPLOADS, `画像は最大${MAX_ICON_UPLOADS}枚までアップロードできます`),
 });
 
+/**
+ * How far ahead of the server's clock a gallery `createdAt` may be and
+ * still be plausible (mirrors the read-side check in `galleryStore.ts`):
+ * the saving device's clock can run ahead, but by minutes, not days.
+ */
+const MAX_GALLERY_CREATED_AT_FUTURE_MS = 24 * 60 * 60 * 1000;
+
 // Shared gallery save schema (JSON body of POST /api/gallery). The base64 cap
 // (~8 MB of image data) sits above anything the client-side size guard emits.
 export const GallerySaveSchema = z.object({
@@ -44,7 +51,14 @@ export const GallerySaveSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9_-]{1,64}$/)
     .optional(),
-  createdAt: z.number().int().positive().optional(),
+  createdAt: z
+    .number()
+    .int()
+    .positive()
+    .refine((value) => value <= Date.now() + MAX_GALLERY_CREATED_AT_FUTURE_MS, {
+      message: "createdAt must not be far in the future",
+    })
+    .optional(),
   mode: z.enum(["freestyle", "icon", "story"]),
   title: z.string().max(200).optional(),
   prompt: z.string().max(MAX_PROMPT_LENGTH).optional(),

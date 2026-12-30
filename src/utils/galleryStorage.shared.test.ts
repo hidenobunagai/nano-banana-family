@@ -156,6 +156,14 @@ describe("galleryStorage shared layer", () => {
             // Duplicate id with an older timestamp: the newest entry wins.
             { ...valid, createdAt: 5, prompt: "古い複製" },
             { ...valid, id: "art-nan", createdAt: Number.NaN },
+            { ...valid, id: "art-zero", createdAt: 0 },
+            { ...valid, id: "art-negative", createdAt: -100 },
+            {
+              ...valid,
+              id: "art-future",
+              createdAt: Date.now() + 365 * 24 * 60 * 60 * 1000,
+              imageUrl: "/api/gallery/art-future/image",
+            },
             { ...valid, id: "art-mode", mode: "video" },
             { ...valid, id: "art-mime", mimeType: "text/html" },
             // imageUrl that is not this artwork's gallery image URL.
