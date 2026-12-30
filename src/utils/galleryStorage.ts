@@ -34,12 +34,35 @@ const VALID_GALLERY_MODES: ReadonlySet<string> = new Set(["freestyle", "icon", "
 const VALID_GALLERY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
+ * How far ahead of this device's clock a `createdAt` may be and still be
+ * plausible (mirrors the server-side check in `galleryStore.ts`): another
+ * device's clock can run ahead, but by minutes, not days.
+ */
+const MAX_CREATED_AT_FUTURE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether a `createdAt` can be a real save time: a positive finite epoch
+ * millisecond value that is not far in the future. Zero or negative values
+ * are not save times at all, and a far-future value would sort the item
+ * first forever and keep it at the head of the newest-first list.
+ */
+function isPlausibleCreatedAt(value: unknown, now = Date.now()): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value > 0 &&
+    value <= now + MAX_CREATED_AT_FUTURE_MS
+  );
+}
+
+/**
  * Validate the fields every gallery item needs, whichever store it came
  * from. Both load paths hand this module data it did not write in this
  * session — a shared-gallery response from another build, or an IndexedDB
  * record written by an older build or edited by hand — and the gallery UI
- * trusts the result: a non-finite `createdAt` breaks the newest-first sort
- * and the date rendering, an unknown `mode` or `mimeType` produces broken
+ * trusts the result: a non-finite, zero/negative or far-future `createdAt`
+ * breaks the newest-first sort and the date rendering, an unknown `mode`
+ * or `mimeType` produces broken
  * labels and `data:undefined;base64,…` sources, and a duplicate id breaks
  * React keys and makes delete act on more than the caller asked for.
  * Returns null for items that cannot be displayed safely; non-string
@@ -50,7 +73,7 @@ function sanitizeGalleryBase(value: unknown): GalleryItem | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
   if (typeof raw.id !== "string" || !VALID_GALLERY_ID_PATTERN.test(raw.id)) return null;
-  if (typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt)) return null;
+  if (!isPlausibleCreatedAt(raw.createdAt)) return null;
   if (typeof raw.mode !== "string" || !VALID_GALLERY_MODES.has(raw.mode)) return null;
   if (typeof raw.mimeType !== "string" || !raw.mimeType.startsWith("image/")) return null;
 

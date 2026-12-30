@@ -31,6 +31,31 @@ const VALID_MODES: ReadonlySet<string> = new Set(["freestyle", "icon", "story"])
 /** Ids the gallery routes accept and generate (`GallerySaveSchema` / `art_…`). */
 const VALID_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
+/**
+ * How far ahead of this server's clock a `createdAt` may be and still be
+ * plausible: a saving device's clock can run ahead of the server's, but by
+ * minutes, not days. Mirrors the client-side check in `galleryStorage.ts`
+ * and the save-schema check in `validation.ts`.
+ */
+export const MAX_CREATED_AT_FUTURE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether a `createdAt` can be a real save time: a positive finite epoch
+ * millisecond value that is not far in the future. Zero or negative values
+ * are not save times at all, and a far-future value (a device clock set
+ * years ahead, or a seconds/microseconds value written by mistake) would
+ * sort the entry first forever and keep it at the head of the newest-first
+ * list through every prune.
+ */
+export function isPlausibleCreatedAt(value: unknown, now = Date.now()): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value > 0 &&
+    value <= now + MAX_CREATED_AT_FUTURE_MS
+  );
+}
+
 function extensionFor(mimeType: string): string {
   if (mimeType === "image/jpeg") return "jpg";
   if (mimeType === "image/webp") return "webp";
@@ -41,8 +66,10 @@ function extensionFor(mimeType: string): string {
  * Validate one raw index entry. The index is a single JSON blob rewritten on
  * every change, so one malformed entry (an interrupted or hand-edited write,
  * or an entry written by an older build) must not poison the whole gallery:
- * an entry with a non-finite `createdAt` breaks the newest-first sort, a
- * missing `pathname` makes image fetch/delete call Blob with `undefined`,
+ * an entry with a non-finite, zero/negative or far-future `createdAt`
+ * breaks the newest-first sort (a far-future entry would pin itself to
+ * the top and survive every prune), a missing `pathname` makes image
+ * fetch/delete call Blob with `undefined`,
  * and a duplicate id makes delete remove more than the caller asked for.
  * The `pathname` must also be exactly the path `addSharedGalleryItem`
  * writes for that id and mime type: any other value (the index itself,
@@ -58,7 +85,7 @@ function sanitizeEntry(value: unknown): SharedGalleryEntry | null {
   }
   const raw = value as Record<string, unknown>;
   if (typeof raw.id !== "string" || !VALID_ID_PATTERN.test(raw.id)) return null;
-  if (typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt)) return null;
+  if (!isPlausibleCreatedAt(raw.createdAt)) return null;
   if (typeof raw.mode !== "string" || !VALID_MODES.has(raw.mode)) return null;
   if (typeof raw.mimeType !== "string" || !raw.mimeType.startsWith("image/")) return null;
   if (raw.pathname !== `gallery/images/${raw.id}.${extensionFor(raw.mimeType)}`) return null;

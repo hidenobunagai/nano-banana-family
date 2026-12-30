@@ -8,6 +8,7 @@ import {
 import {
   ImageGenerationResponseSchema,
   FreestyleEditFormSchema,
+  GallerySaveSchema,
   IconGenerateFormSchema,
   CreateStoryFormSchema,
 } from "./validation";
@@ -133,6 +134,37 @@ describe("IconGenerateFormSchema", () => {
       images: [],
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe("GallerySaveSchema", () => {
+  const validSave = {
+    mode: "freestyle" as const,
+    imageBase64: "QUJD",
+    mimeType: "image/png" as const,
+  };
+
+  it("accepts a save without createdAt and one with a past createdAt", () => {
+    expect(GallerySaveSchema.safeParse(validSave).success).toBe(true);
+    expect(GallerySaveSchema.safeParse({ ...validSave, createdAt: 100 }).success).toBe(true);
+    expect(GallerySaveSchema.safeParse({ ...validSave, createdAt: Date.now() }).success).toBe(true);
+  });
+
+  it("rejects zero, negative and far-future createdAt values", () => {
+    expect(GallerySaveSchema.safeParse({ ...validSave, createdAt: 0 }).success).toBe(false);
+    expect(GallerySaveSchema.safeParse({ ...validSave, createdAt: -100 }).success).toBe(false);
+    expect(
+      GallerySaveSchema.safeParse({
+        ...validSave,
+        createdAt: Date.now() + 365 * 24 * 60 * 60 * 1000,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts a createdAt only slightly ahead of the server clock", () => {
+    expect(
+      GallerySaveSchema.safeParse({ ...validSave, createdAt: Date.now() + 60 * 60 * 1000 }).success,
+    ).toBe(true);
   });
 });
 
